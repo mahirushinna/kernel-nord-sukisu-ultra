@@ -1,0 +1,53 @@
+name: Build SukiSU Nord OOS12
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-20.04
+    steps:
+    - name: 1. Checkout Source
+      run: |
+        git clone https://github.com/OnePlusOSS/android_kernel_oneplus_sm7250.git -b oneplus/sm7250_s_12.1_oneplus_nord workspace
+        
+    - name: 2. Setup Tools
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y git ccache automake flex lzop bison gperf build-essential zip curl zlib1g-dev g++-multilib libxml2-utils bzip2 libbz2-dev libbz2-1.0 libghc-bzlib-dev squashfs-tools pngcrush schedtool dpkg-dev liblz4-tool make optipng maven libssl-dev bc openssl
+        git clone --depth=1 https://github.com/kdrag0n/proton-clang clang
+
+    - name: 3. Inject SukiSU-Ultra
+      run: |
+        cd workspace
+        git clone https://github.com/SukiSU-Ultra/SukiSU-Ultra.git drivers/sukisu
+        echo "obj-\$(CONFIG_SUKISU) += sukisu/" >> drivers/Makefile
+        sed -i '$d' drivers/Kconfig
+        echo "source \"drivers/sukisu/Kconfig\"" >> drivers/Kconfig
+        echo "endmenu" >> drivers/Kconfig
+
+    - name: 4. Build Kernel
+      run: |
+        cd workspace
+        export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
+        export ARCH=arm64
+        export SUBARCH=arm64
+        export CLANG_TRIPLE=aarch64-linux-gnu-
+        export CROSS_COMPILE=aarch64-linux-gnu-
+        
+        make clean && make mrproper
+        
+        DEFCONFIG_FILE=$(find arch/arm64/configs -name "*avicii*defconfig" | head -n 1 | xargs basename)
+        make O=out $DEFCONFIG_FILE
+        
+        echo "CONFIG_SUKISU=y" >> out/.config
+        echo "CONFIG_KSU=y" >> out/.config
+        echo "CONFIG_SUSFS=y" >> out/.config
+        
+        make -j$(nproc --all) O=out CC=clang Image.gz
+
+    - name: 5. Upload Result
+      uses: actions/upload-artifact@v4
+      with:
+        name: Image.gz
+        path: workspace/out/arch/arm64/boot/Image.gz
+        
